@@ -1,34 +1,47 @@
-// TwiML builders. <Gather input="speech"> uses Twilio's own recognition, so the
-// agent needs no extra speech vendor and stays inside the trial's basic verbs.
+// TwiML builders for a turn-taking voice agent: say one line, then listen.
+// Plain strings, so the same shapes run in the local server and inside a
+// Twilio-hosted function, and the tests can assert on the XML directly.
 
-const escape = (text = '') => String(text).replace(/[<>&'"]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', "'": '&apos;', '"': '&quot;' }[c]));
+import { escapeXml, VOICE, LANGUAGE } from './prompt.js';
 
-export function gatherTwiml({ prompt, actionPath = '/voice/step', timeout = 5 }) {
+export function buildAction(base, params = {}) {
+  const query = Object.entries(params)
+    .filter(([, value]) => value !== undefined && value !== null && value !== '')
+    .map(([key, value]) => `${key}=${encodeURIComponent(value)}`)
+    .join('&');
+  return query ? `${base}?${query}` : base;
+}
+
+export function sayAndListen({ say, actionUrl, timeout = 6 }) {
   return `<?xml version="1.0" encoding="UTF-8"?>
 <Response>
-  <Gather input="speech" language="en-IN" speechTimeout="auto" timeout="${timeout}" action="${escape(actionPath)}" method="POST">
-    <Say voice="Polly.Aditi" language="en-IN">${escape(prompt)}</Say>
+  <Gather input="speech" language="${LANGUAGE}" speechTimeout="auto" timeout="${timeout}" action="${escapeXml(actionUrl)}" method="POST">
+    <Say voice="${VOICE}" language="${LANGUAGE}">${escapeXml(say)}</Say>
   </Gather>
-  <Say voice="Polly.Aditi" language="en-IN">I did not hear anything. Please call back and I will try again. Goodbye.</Say>
+  <Say voice="${VOICE}" language="${LANGUAGE}">I did not hear anything, so I will end the call here. Call again any time.</Say>
   <Hangup/>
 </Response>`;
 }
 
-export function goodbyeTwiml({ text }) {
+export function sayAndHangup({ say }) {
   return `<?xml version="1.0" encoding="UTF-8"?>
 <Response>
-  <Say voice="Polly.Aditi" language="en-IN">${escape(text)}</Say>
+  <Say voice="${VOICE}" language="${LANGUAGE}">${escapeXml(say)}</Say>
   <Hangup/>
 </Response>`;
 }
 
-export function transferTwiml({ text, number }) {
-  if (!number) return goodbyeTwiml({ text: `${text} Nobody is available to take the call right now, so I will end here.` });
+export function sayAndDial({ say, number }) {
+  if (!number) return sayAndHangup({ say: `${say} Nobody is free to take the call right now, so I will end here.` });
   return `<?xml version="1.0" encoding="UTF-8"?>
 <Response>
-  <Say voice="Polly.Aditi" language="en-IN">${escape(text)}</Say>
-  <Dial timeout="25">${escape(number)}</Dial>
-  <Say voice="Polly.Aditi" language="en-IN">Nobody picked up. Please try again later. Goodbye.</Say>
+  <Say voice="${VOICE}" language="${LANGUAGE}">${escapeXml(say)}</Say>
+  <Dial timeout="25">${escapeXml(number)}</Dial>
+  <Say voice="${VOICE}" language="${LANGUAGE}">Nobody picked up. Please call again later.</Say>
   <Hangup/>
 </Response>`;
+}
+
+export function errorTwiml() {
+  return sayAndHangup({ say: 'Sorry, something went wrong on our side. Please call again in a moment.' });
 }
