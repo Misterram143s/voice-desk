@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Voice Desk - live demo</title>
+<style>
+  :root {
+    --bg: #0b1020;
+    --panel: #141a2e;
+    --line: #26304d;
+    --ink: #eef2ff;
+    --muted: #9aa6c9;
+    --caller: #1f6feb;
+    --agent: #1b3a2f;
+    --accent: #4ade80;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background: radial-gradient(1200px 600px at 50% -10%, #1a2444 0%, var(--bg) 60%);
+    color: var(--ink);
+    font: 16px/1.5 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+  }
+  .phone {
+    width: min(720px, 100%);
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 22px;
+    box-shadow: 0 30px 80px rgba(0,0,0,.45);
+    overflow: hidden;
+  }
+  header {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 18px 20px;
+    border-bottom: 1px solid var(--line);
+  }
+  .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 12px var(--accent); }
+  .title { font-weight: 650; letter-spacing: .2px; }
+  .sub { color: var(--muted); font-size: 13px; margin-left: auto; text-align: right; }
+  .log {
+    height: 380px;
+    overflow-y: auto;
+    padding: 18px 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    scroll-behavior: smooth;
+  }
+  .turn { max-width: 82%; padding: 10px 14px; border-radius: 14px; font-size: 15px; white-space: pre-wrap; }
+  .turn.caller { align-self: flex-end; background: var(--caller); color: #fff; border-bottom-right-radius: 4px; }
+  .turn.agent { align-self: flex-start; background: var(--agent); border: 1px solid #2c5a45; border-bottom-left-radius: 4px; }
+  .turn.system { align-self: center; color: var(--muted); font-size: 12.5px; background: none; }
+  .who { display: block; font-size: 11px; letter-spacing: .08em; text-transform: uppercase; opacity: .65; margin-bottom: 3px; }
+  form { display: flex; gap: 10px; padding: 16px 20px; border-top: 1px solid var(--line); }
+  input[type=text] {
+    flex: 1; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--line);
+    background: #0e1428; color: var(--ink); font-size: 15px;
+  }
+  input[type=text]:focus { outline: 2px solid #2f4d9a; outline-offset: 1px; }
+  button {
+    padding: 12px 18px; border-radius: 12px; border: 0; cursor: pointer;
+    background: var(--accent); color: #05210f; font-weight: 650; font-size: 15px;
+  }
+  button:disabled { opacity: .5; cursor: default; }
+  button.ghost { background: transparent; color: var(--muted); border: 1px solid var(--line); }
+  footer { padding: 0 20px 18px; color: var(--muted); font-size: 12.5px; }
+  a { color: #8ab4ff; }
+  .caption { padding: 0 20px 4px; color: var(--muted); font-size: 12.5px; min-height: 18px; }
+</style>
+</head>
+<body>
+<div class="phone">
+  <header>
+    <span class="dot"></span>
+    <span class="title">Voice Desk</span>
+    <span class="sub" id="status">ready</span>
+  </header>
+
+  <div class="log" id="log">
+    <div class="turn system">This page talks to the same deployed agent that answers the phone number. Type what a caller would say.</div>
+  </div>
+  <div class="caption" id="caption"></div>
+
+  <form id="form" autocomplete="off">
+    <input type="text" id="say" placeholder="Ask about hours, pricing, or booking a demo" />
+    <button type="submit" id="send">Say</button>
+    <button type="button" class="ghost" id="reset">Hang up</button>
+  </form>
+
+  <footer>
+    Same code as the Twilio number: the webhook returns TwiML, this page just reads the
+    <code>&lt;Say&gt;</code> line and speaks it. <a href="https://github.com/Misterram143s/voice-desk">Source</a>
+  </footer>
+</div>
+
+<script>
+  // Filled in after the Twilio function is deployed. Until then the page says so
+  // instead of failing silently.
+  const AGENT_URL = new URLSearchParams(location.search).get('agent')
+    || 'https://voice-desk-0000-dev.twil.io/voice';
+
+  const log = document.getElementById('log');
+  const form = document.getElementById('form');
+  const input = document.getElementById('say');
+  const send = document.getElementById('send');
+  const status = document.getElementById('status');
+  const caption = document.getElementById('caption');
+  let nextAction = AGENT_URL;
+  let speaking = false;
+
+  function addTurn(who, text) {
+    const el = document.createElement('div');
+    el.className = `turn ${who}`;
+    if (who !== 'system') {
+      const label = document.createElement('span');
+      label.className = 'who';
+      label.textContent = who === 'caller' ? 'Caller' : 'Agent';
+      el.appendChild(label);
+    }
+    el.appendChild(document.createTextNode(text));
+    log.appendChild(el);
+    log.scrollTop = log.scrollHeight;
+  }
+
+  function speak(text) {
+    caption.textContent = text;
+    if (!('speechSynthesis' in window)) return;
+    try {
+      speechSynthesis.cancel();
+      const utter = new SpeechSynthesisUtterance(text);
+      utter.lang = 'en-IN';
+      utter.rate = 1;
+      speechSynthesis.speak(utter);
+    } catch (_) { /* the caption still shows the line */ }
+  }
+
+  function firstSay(xml) {
+    const doc = new DOMParser().parseFromString(xml, 'text/xml');
+    const gather = doc.querySelector('Gather');
+    const insideGather = gather && gather.querySelector('Say');
+    const anySay = insideGather || doc.querySelector('Say');
+    return anySay ? anySay.textContent.trim() : '';
+  }
+
+  function actionFrom(xml) {
+    const doc = new DOMParser().parseFromString(xml, 'text/xml');
+    const gather = doc.querySelector('Gather');
+    return gather && gather.getAttribute('action') ? gather.getAttribute('action') : '';
+  }
+
+  async function sendTurn(text) {
+    addTurn('caller', text);
+    status.textContent = 'agent is thinking...';
+    send.disabled = true;
+    try {
+      const body = new URLSearchParams({ SpeechResult: text });
+      const response = await fetch(nextAction, {
+        method: 'POST',
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        body
+      });
+      const xml = await response.text();
+      const line = firstSay(xml);
+      const action = actionFrom(xml);
+      if (action) nextAction = action;
+      if (!line) {
+        addTurn('system', `The agent returned something unexpected (HTTP ${response.status}).`);
+      } else {
+        addTurn('agent', line);
+        speak(line);
+      }
+      status.textContent = xml.includes('<Hangup') ? 'call ended' : 'in call';
+    } catch (error) {
+      addTurn('system', `Could not reach the agent: ${error.message}. If this is the first load after a deploy, the function URL may have changed.`);
+      status.textContent = 'offline';
+    } finally {
+      send.disabled = false;
+      input.focus();
+    }
+  }
+
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    const text = input.value.trim();
+    if (!text) return;
+    input.value = '';
+    sendTurn(text);
+  });
+
+  document.getElementById('reset').addEventListener('click', () => {
+    nextAction = AGENT_URL;
+    log.innerHTML = '<div class="turn system">New call.</div>';
+    caption.textContent = '';
+    status.textContent = 'ready';
+    if ('speechSynthesis' in window) speechSynthesis.cancel();
+  });
+
+  if (AGENT_URL.includes('0000-dev')) {
+    status.textContent = 'demo not wired yet';
+    addTurn('system', 'The deployed function URL is not set in this page yet.');
+  }
+</script>
+</body>
+</html>
